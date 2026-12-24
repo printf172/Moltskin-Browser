@@ -758,7 +758,7 @@ index 0000000000..2631b02801
 +    return "MacIntel";
 +  }
 +  if (platform.platform == "android") {
-+    return "Linux armv81";
++    return "Linux armv8l";
 +  }
 +  if (platform.platform == "ios") {
 +    return "iPhone";
