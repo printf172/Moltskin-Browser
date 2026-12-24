@@ -1,0 +1,115 @@
+diff --git a/third_party/blink/renderer/modules/speech/speech_synthesis.cc b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
+index e446c7a2a4..b67222e395 100644
+--- a/third_party/blink/renderer/modules/speech/speech_synthesis.cc
++++ b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
+@@ -57,32 +57,28 @@ namespace {
+ 
+ struct MoltskinVoiceSpec {
+   const char* name;
++  const char* lang;
+ };
+ 
+-constexpr MoltskinVoiceSpec kEnglishUsVoices[] = {
+-    {"Microsoft David - English (United States)"},
+-    {"Microsoft Zira - English (United States)"},
+-    {"Microsoft Mark - English (United States)"},
+-};
+-constexpr MoltskinVoiceSpec kEnglishGbVoices[] = {
+-    {"Microsoft George - English (United Kingdom)"},
+-    {"Microsoft Hazel - English (United Kingdom)"},
+-};
+-constexpr MoltskinVoiceSpec kJapaneseVoices[] = {
+-    {"Microsoft Haruka - Japanese (Japan)"},
+-    {"Microsoft Ichiro - Japanese (Japan)"},
+-};
+-constexpr MoltskinVoiceSpec kGermanVoices[] = {
+-    {"Microsoft Hedda - German (Germany)"},
+-    {"Microsoft Stefan - German (Germany)"},
+-};
+-constexpr MoltskinVoiceSpec kFrenchVoices[] = {
+-    {"Microsoft Hortense - French (France)"},
+-    {"Microsoft Paul - French (France)"},
+-};
+-constexpr MoltskinVoiceSpec kChineseVoices[] = {
+-    {"Microsoft Huihui - Chinese (Simplified, PRC)"},
+-    {"Microsoft Yaoyao - Chinese (Simplified, PRC)"},
++constexpr MoltskinVoiceSpec kWindowsAllVoices[] = {
++    {"Microsoft David Desktop - English (United States)", "en-US"},
++    {"Microsoft Zira Desktop - English (United States)", "en-US"},
++    {"Microsoft Mark Desktop - English (United States)", "en-US"},
++    {"Google US English", "en-US"},
++    {"Google UK English Female", "en-GB"},
++    {"Google UK English Male", "en-GB"},
++    {"Microsoft Hazel Desktop - English (United Kingdom)", "en-GB"},
++    {"Microsoft Heami Desktop - Korean", "ko-KR"},
++    {"Microsoft Ichiro - Japanese", "ja-JP"},
++    {"Microsoft Huihui - Chinese (Simplified)", "zh-CN"},
++    {"Microsoft Kangkang - Chinese (Simplified)", "zh-CN"},
++    {"Microsoft Hortense - French", "fr-FR"},
++    {"Microsoft Hedda - German", "de-DE"},
++    {"Microsoft Elvira - Spanish (Spain)", "es-ES"},
++    {"Microsoft Elvira Desktop - Spanish (Mexico)", "es-MX"},
++    {"Microsoft Adri - Afrikaans", "af-ZA"},
++    {"Microsoft Sayaka - Japanese", "ja-JP"},
++    {"Microsoft Tracy - Chinese (Traditional)", "zh-HK"},
+ };
+ 
+ std::optional<std::string> GetMoltskinSpeechLanguage() {
+@@ -212,37 +208,23 @@ void AlignHostDefaultVoiceToLocale(
+ template <size_t N>
+ void AppendMoltskinSpeechVoices(
+     const MoltskinVoiceSpec (&specs)[N],
+-    const std::string& language,
+     Vector<mojom::blink::SpeechSynthesisVoicePtr>* result) {
+-  size_t index = 0;
+   for (const MoltskinVoiceSpec& spec : specs) {
+     auto voice = mojom::blink::SpeechSynthesisVoice::New();
+     voice->name = String::FromUtf8(spec.name);
+     voice->voice_uri = voice->name;
+-    voice->lang = String::FromUtf8(language);
++    voice->lang = String::FromUtf8(spec.lang);
+     voice->is_local_service = true;
+-    voice->is_default = index == 0;
++    voice->is_default = false;
+     result->push_back(std::move(voice));
+-    ++index;
+   }
+ }
+ 
+ Vector<mojom::blink::SpeechSynthesisVoicePtr> BuildMoltskinSpeechVoices(
+     const std::string& language) {
+   Vector<mojom::blink::SpeechSynthesisVoicePtr> result;
+-  if (language == "en-US") {
+-    AppendMoltskinSpeechVoices(kEnglishUsVoices, language, &result);
+-  } else if (language == "en-GB") {
+-    AppendMoltskinSpeechVoices(kEnglishGbVoices, language, &result);
+-  } else if (language == "ja-JP") {
+-    AppendMoltskinSpeechVoices(kJapaneseVoices, language, &result);
+-  } else if (language == "de-DE") {
+-    AppendMoltskinSpeechVoices(kGermanVoices, language, &result);
+-  } else if (language == "fr-FR") {
+-    AppendMoltskinSpeechVoices(kFrenchVoices, language, &result);
+-  } else if (language == "zh-CN") {
+-    AppendMoltskinSpeechVoices(kChineseVoices, language, &result);
+-  }
++  AppendMoltskinSpeechVoices(kWindowsAllVoices, &result);
++  AlignHostDefaultVoiceToLocale(language, &result);
+   return result;
+ }
+ 
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc b/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
+index 8a42a13f5e..3f7a2b9437 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
+@@ -143,6 +143,11 @@ GPUAdapter::GPUAdapter(
+ 
+ GPUAdapterInfo* GPUAdapter::CreateAdapterInfoForAdapter() {
+   bool is_fallback_adapter = adapter_type_ == wgpu::AdapterType::CPU;
++  if (GetMoltskinWebgpuVendor() || GetMoltskinWebgpuArchitecture() ||
++      GetMoltskinWebgpuDevice()) {
++    // Software/SwiftShader adapters still report a real hardware persona.
++    is_fallback_adapter = false;
++  }
+ 
+   GPUAdapterInfo* info;
+   if (RuntimeEnabledFeatures::WebGPUDeveloperFeaturesEnabled()) {
