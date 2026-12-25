@@ -1,0 +1,365 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Moltskin Rebase Bot <rebase-bot@moltskin.local>
+Date: Fri, 25 Dec 2026 10:00:00 +0800
+Subject: [PATCH] Pointer/hover capability spoof, Battery & NetworkInformation overrides, canvas noise transparent-edge fix
+
+---
+diff --git a/third_party/blink/public/common/moltskin_switches.h b/third_party/blink/public/common/moltskin_switches.h
+--- a/third_party/blink/public/common/moltskin_switches.h
++++ b/third_party/blink/public/common/moltskin_switches.h
+@@ -84,6 +84,16 @@
+ // Restricts locally matched CSS families to a cross-platform allowlist.
+ inline constexpr char kMoltskinFontFilter[] = "moltskin-font-filter";
+ 
++// Overrides navigator.connection network quality values.
++inline constexpr char kMoltskinNetworkEffectiveType[] =
++    "moltskin-network-effective-type";
++inline constexpr char kMoltskinNetworkRtt[] = "moltskin-network-rtt";
++inline constexpr char kMoltskinNetworkDownlink[] = "moltskin-network-downlink";
++
++// Overrides navigator.getBattery() status values.
++inline constexpr char kMoltskinBatteryCharging[] = "moltskin-battery-charging";
++inline constexpr char kMoltskinBatteryLevel[] = "moltskin-battery-level";
++
+ // Synthesizes/replaces WebRTC public ICE candidate IP with the proxy exit IP.
+ inline constexpr char kMoltskinWebrtcPublicIp[] = "moltskin-webrtc-public-ip";
+ 
+diff --git a/third_party/blink/public/common/moltskin_hardware.h b/third_party/blink/public/common/moltskin_hardware.h
+--- a/third_party/blink/public/common/moltskin_hardware.h
++++ b/third_party/blink/public/common/moltskin_hardware.h
+@@ -104,6 +104,119 @@
+   return GetMoltskinHardwareSeed() != 0;
+ }
+ 
++inline std::optional<bool> GetMoltskinBatteryChargingOverride() {
++  const base::CommandLine* command_line =
++      base::CommandLine::ForCurrentProcess();
++  if (!command_line->HasSwitch(switches::kMoltskinBatteryCharging)) {
++    return std::nullopt;
++  }
++  const std::string value = command_line->GetSwitchValueASCII(
++      switches::kMoltskinBatteryCharging);
++  if (value == "1" || value == "true") {
++    return true;
++  }
++  if (value == "0" || value == "false") {
++    return false;
++  }
++  return std::nullopt;
++}
++
++inline std::optional<double> GetMoltskinBatteryLevelOverride() {
++  const base::CommandLine* command_line =
++      base::CommandLine::ForCurrentProcess();
++  if (!command_line->HasSwitch(switches::kMoltskinBatteryLevel)) {
++    return std::nullopt;
++  }
++  double value = 0.0;
++  if (!base::StringToDouble(
++          command_line->GetSwitchValueASCII(switches::kMoltskinBatteryLevel),
++          &value)) {
++    return std::nullopt;
++  }
++  if (value < 0.0 || value > 1.0) {
++    return std::nullopt;
++  }
++  return value;
++}
++
++inline bool HasMoltskinBatteryOverride() {
++  const base::CommandLine* command_line =
++      base::CommandLine::ForCurrentProcess();
++  return command_line->HasSwitch(switches::kMoltskinBatteryCharging) ||
++         command_line->HasSwitch(switches::kMoltskinBatteryLevel);
++}
++
++inline bool UseMoltskinBatteryOverride() {
++  return HasMoltskinBatteryOverride() || ShouldStabilizeMoltskinBattery();
++}
++
++inline bool GetMoltskinEffectiveBatteryCharging() {
++  if (const std::optional<bool> override =
++          GetMoltskinBatteryChargingOverride()) {
++    return *override;
++  }
++  return true;
++}
++
++inline double GetMoltskinEffectiveBatteryLevel() {
++  if (const std::optional<double> override =
++          GetMoltskinBatteryLevelOverride()) {
++    return *override;
++  }
++  return 1.0;
++}
++
++inline std::optional<std::string> GetMoltskinNetworkEffectiveTypeOverride() {
++  const base::CommandLine* command_line =
++      base::CommandLine::ForCurrentProcess();
++  if (!command_line->HasSwitch(switches::kMoltskinNetworkEffectiveType)) {
++    return std::nullopt;
++  }
++  const std::string value = command_line->GetSwitchValueASCII(
++      switches::kMoltskinNetworkEffectiveType);
++  if (value == "slow-2g" || value == "slow2g" || value == "2g" ||
++      value == "3g" || value == "4g") {
++    return value;
++  }
++  return std::nullopt;
++}
++
++inline std::optional<uint32_t> GetMoltskinNetworkRttOverride() {
++  const base::CommandLine* command_line =
++      base::CommandLine::ForCurrentProcess();
++  if (!command_line->HasSwitch(switches::kMoltskinNetworkRtt)) {
++    return std::nullopt;
++  }
++  uint32_t value = 0;
++  if (!base::StringToUint(
++          command_line->GetSwitchValueASCII(switches::kMoltskinNetworkRtt),
++          &value)) {
++    return std::nullopt;
++  }
++  if (value > 10000U) {
++    return std::nullopt;
++  }
++  return value;
++}
++
++inline std::optional<double> GetMoltskinNetworkDownlinkOverride() {
++  const base::CommandLine* command_line =
++      base::CommandLine::ForCurrentProcess();
++  if (!command_line->HasSwitch(switches::kMoltskinNetworkDownlink)) {
++    return std::nullopt;
++  }
++  double value = 0.0;
++  if (!base::StringToDouble(
++          command_line->GetSwitchValueASCII(switches::kMoltskinNetworkDownlink),
++          &value)) {
++    return std::nullopt;
++  }
++  if (value < 0.0 || value > 10000.0) {
++    return std::nullopt;
++  }
++  return value;
++}
++
+ inline std::string GetMoltskinHardwareHexId(uint32_t seed, uint32_t domain) {
+   static constexpr std::array<char, 16> kHex = {
+       '0', '1', '2', '3', '4', '5', '6', '7',
+diff --git a/third_party/blink/renderer/platform/graphics/moltskin_canvas_noise.h b/third_party/blink/renderer/platform/graphics/moltskin_canvas_noise.h
+--- a/third_party/blink/renderer/platform/graphics/moltskin_canvas_noise.h
++++ b/third_party/blink/renderer/platform/graphics/moltskin_canvas_noise.h
+@@ -185,7 +185,15 @@
+             ny >= reference_height) {
+           continue;
+         }
+-        if (!SamePixel(pixel, ReadPixel(*reference, nx, ny))) {
++        MoltskinPixel neighbor = ReadPixel(*reference, nx, ny);
++        // Ignore edges against transparent / semi-transparent pixels: those
++        // canvases (e.g. WebGL readPixels of a shape on a clear background)
++        // must stay byte-identical to an unpatched renderer, and anti-aliased
++        // text pixels already have alpha < 255.
++        if (neighbor.a < 255) {
++          continue;
++        }
++        if (!SamePixel(pixel, neighbor)) {
+           is_edge = true;
+           break;
+         }
+diff --git a/third_party/blink/renderer/modules/battery/battery_manager.cc b/third_party/blink/renderer/modules/battery/battery_manager.cc
+--- a/third_party/blink/renderer/modules/battery/battery_manager.cc
++++ b/third_party/blink/renderer/modules/battery/battery_manager.cc
+@@ -84,29 +84,33 @@
+ }
+ 
+ bool BatteryManager::charging() {
+-  if (ShouldStabilizeMoltskinBattery()) {
+-    return true;
++  if (UseMoltskinBatteryOverride()) {
++    return GetMoltskinEffectiveBatteryCharging();
+   }
+   return battery_status_.Charging();
+ }
+ 
+ double BatteryManager::chargingTime() {
+-  if (ShouldStabilizeMoltskinBattery()) {
+-    return 0.0;
++  if (UseMoltskinBatteryOverride()) {
++    return GetMoltskinEffectiveBatteryCharging()
++               ? 0.0
++               : std::numeric_limits<double>::infinity();
+   }
+   return battery_status_.charging_time().InSecondsF();
+ }
+ 
+ double BatteryManager::dischargingTime() {
+-  if (ShouldStabilizeMoltskinBattery()) {
+-    return std::numeric_limits<double>::infinity();
++  if (UseMoltskinBatteryOverride()) {
++    return GetMoltskinEffectiveBatteryCharging()
++               ? std::numeric_limits<double>::infinity()
++               : 0.0;
+   }
+   return battery_status_.discharging_time().InSecondsF();
+ }
+ 
+ double BatteryManager::level() {
+-  if (ShouldStabilizeMoltskinBattery()) {
+-    return 1.0;
++  if (UseMoltskinBatteryOverride()) {
++    return GetMoltskinEffectiveBatteryLevel();
+   }
+   return battery_status_.Level();
+ }
+@@ -115,7 +119,7 @@
+   DCHECK(battery_property_);
+ 
+   BatteryStatus old_status = battery_status_;
+-  battery_status_ = ShouldStabilizeMoltskinBattery()
++  battery_status_ = UseMoltskinBatteryOverride()
+                         ? BatteryStatus()
+                         : *battery_dispatcher_->LatestData();
+ 
+diff --git a/third_party/blink/renderer/modules/netinfo/network_information.cc b/third_party/blink/renderer/modules/netinfo/network_information.cc
+--- a/third_party/blink/renderer/modules/netinfo/network_information.cc
++++ b/third_party/blink/renderer/modules/netinfo/network_information.cc
+@@ -7,6 +7,7 @@
+ #include <algorithm>
+ 
+ #include "base/time/time.h"
++#include "third_party/blink/public/common/moltskin_hardware.h"
+ #include "third_party/blink/public/mojom/devtools/console_message.mojom-blink.h"
+ #include "third_party/blink/public/platform/task_type.h"
+ #include "third_party/blink/renderer/bindings/modules/v8/v8_connection_type.h"
+@@ -111,6 +112,20 @@
+ }
+ 
+ V8EffectiveConnectionType NetworkInformation::effectiveType() {
++  if (const std::optional<std::string> override_type =
++          GetMoltskinNetworkEffectiveTypeOverride()) {
++    if (*override_type == "slow-2g" || *override_type == "slow2g") {
++      return V8EffectiveConnectionType(
++          V8EffectiveConnectionType::Enum::kSlow2G);
++    }
++    if (*override_type == "2g") {
++      return V8EffectiveConnectionType(V8EffectiveConnectionType::Enum::k2G);
++    }
++    if (*override_type == "3g") {
++      return V8EffectiveConnectionType(V8EffectiveConnectionType::Enum::k3G);
++    }
++    return V8EffectiveConnectionType(V8EffectiveConnectionType::Enum::k4G);
++  }
+   MaybeShowWebHoldbackConsoleMsg();
+   std::optional<WebEffectiveConnectionType> override_ect =
+       GetNetworkStateNotifier().GetWebHoldbackEffectiveType();
+@@ -132,6 +147,10 @@
+ }
+ 
+ uint32_t NetworkInformation::rtt() {
++  if (const std::optional<uint32_t> override_rtt =
++          GetMoltskinNetworkRttOverride()) {
++    return *override_rtt;
++  }
+   MaybeShowWebHoldbackConsoleMsg();
+   std::optional<base::TimeDelta> override_rtt =
+       GetNetworkStateNotifier().GetWebHoldbackHttpRtt();
+@@ -148,6 +167,10 @@
+ }
+ 
+ double NetworkInformation::downlink() {
++  if (const std::optional<double> override_downlink =
++          GetMoltskinNetworkDownlinkOverride()) {
++    return *override_downlink;
++  }
+   MaybeShowWebHoldbackConsoleMsg();
+   std::optional<double> override_downlink_mbps =
+       GetNetworkStateNotifier().GetWebHoldbackDownlinkThroughputMbps();
+diff --git a/third_party/blink/renderer/core/css/media_values.cc b/third_party/blink/renderer/core/css/media_values.cc
+--- a/third_party/blink/renderer/core/css/media_values.cc
++++ b/third_party/blink/renderer/core/css/media_values.cc
+@@ -5,6 +5,7 @@
+ #include "third_party/blink/renderer/core/css/media_values.h"
+ 
+ #include "third_party/blink/public/common/css/scripting.h"
++#include "third_party/blink/public/common/moltskin_platform.h"
+ #include "third_party/blink/renderer/core/css/css_resolution_units.h"
+ #include "third_party/blink/renderer/core/css/css_to_length_conversion_data.h"
+ #include "third_party/blink/renderer/core/css/media_feature_overrides.h"
+@@ -376,12 +377,27 @@
+     LocalFrame* frame) {
+   DCHECK(frame);
+   DCHECK(frame->GetSettings());
++  if (const std::optional<MoltskinPlatform> platform =
++          GetMoltskinPlatform()) {
++    // Headless/Ozone hosts report pointer:none; keep the spoofed persona's
++    // pointer capability consistent with its declared OS.
++    return platform->is_mobile()
++               ? mojom::blink::PointerType::kPointerCoarseType
++               : mojom::blink::PointerType::kPointerFineType;
++  }
+   return frame->GetSettings()->GetPrimaryPointerType();
+ }
+ 
+ int MediaValues::CalculateAvailablePointerTypes(LocalFrame* frame) {
+   DCHECK(frame);
+   DCHECK(frame->GetSettings());
++  if (const std::optional<MoltskinPlatform> platform =
++          GetMoltskinPlatform()) {
++    return static_cast<int>(
++        platform->is_mobile()
++            ? mojom::blink::PointerType::kPointerCoarseType
++            : mojom::blink::PointerType::kPointerFineType);
++  }
+   return frame->GetSettings()->GetAvailablePointerTypes();
+ }
+ 
+@@ -389,6 +405,12 @@
+     LocalFrame* frame) {
+   DCHECK(frame);
+   DCHECK(frame->GetSettings());
++  if (const std::optional<MoltskinPlatform> platform =
++          GetMoltskinPlatform()) {
++    return platform->is_mobile()
++               ? mojom::blink::HoverType::kHoverNone
++               : mojom::blink::HoverType::kHoverHoverType;
++  }
+   return frame->GetSettings()->GetPrimaryHoverType();
+ }
+ 
+@@ -402,6 +424,13 @@
+ int MediaValues::CalculateAvailableHoverTypes(LocalFrame* frame) {
+   DCHECK(frame);
+   DCHECK(frame->GetSettings());
++  if (const std::optional<MoltskinPlatform> platform =
++          GetMoltskinPlatform()) {
++    return static_cast<int>(
++        platform->is_mobile()
++            ? mojom::blink::HoverType::kHoverNone
++            : mojom::blink::HoverType::kHoverHoverType);
++  }
+   return frame->GetSettings()->GetAvailableHoverTypes();
+ }
+ 
+diff --git a/content/browser/renderer_host/render_process_host_impl.cc b/content/browser/renderer_host/render_process_host_impl.cc
+--- a/content/browser/renderer_host/render_process_host_impl.cc
++++ b/content/browser/renderer_host/render_process_host_impl.cc
+@@ -4072,6 +4072,8 @@
+       blink::switches::kMoltskinBlockCanvasReadback,
+       blink::switches::kMoltskinBlockWebGLDebugInfo,
+       blink::switches::kMoltskinAudioNoise,
++      blink::switches::kMoltskinBatteryCharging,
++      blink::switches::kMoltskinBatteryLevel,
+       blink::switches::kMoltskinBrand,
+       blink::switches::kMoltskinBrandVersion,
+       blink::switches::kMoltskinBrandFullVersion,
+@@ -4084,6 +4086,9 @@
+       blink::switches::kMoltskinHardwareSeed,
+       blink::switches::kMoltskinLimitHardwareReporting,
+       blink::switches::kMoltskinLocale,
++      blink::switches::kMoltskinNetworkDownlink,
++      blink::switches::kMoltskinNetworkEffectiveType,
++      blink::switches::kMoltskinNetworkRtt,
+       blink::switches::kMoltskinPlatform,
+       blink::switches::kMoltskinPortScanProtection,
+       blink::switches::kMoltskinScreenMetrics,
